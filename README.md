@@ -1,46 +1,80 @@
-# 🌸 Hanasuki (花好き): The Self-Evolving Academic AI Butler
+# Hanasuki — Local Agent Architecture Notes
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-red.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Target: AAAI 2026](https://img.shields.io/badge/Research-AAAI%202026-blueviolet.svg)](https://aaai.org/Conferences/AAAI-26/)
-[![Hardware: Optimized for 8GB VRAM](https://img.shields.io/badge/Hardware-RTX%205060%20Optimized-green.svg)](#)
+Hanasuki 是一个面向消费级显卡的本地 Agent 架构设计，重点探索检索记忆、上下文装配、工具调用校验和资源受限推理。
 
-> **“不仅仅是对话，更是逻辑的自我进化与知识坍塌的对抗。”**
->
-> **Hanasuki** 是一个基于微内核架构的模块化智能管家系统。她致力于探索在**消费级硬件（RTX 5060 8GB）**环境下，如何通过算法架构升级，赋予本地小参数模型（<10B）超越其规模限制的逻辑严谨性与深度科研能力捏。
+> 当前仓库是**设计说明与研究路线图**，尚未包含可运行实现。README 中的模块名表示计划中的接口，不代表已经完成或经过公开基准验证。
 
----
+## Design goals
 
-## 🏗️ 核心技术架构：HERO-A+
+- 在本地环境中组合向量检索与关系图谱，支持事实召回和关系推理；
+- 在工具调用前进行参数完整性与置信度检查，信息不足时主动澄清；
+- 根据任务类型装配上下文，控制长对话中的噪声与显存占用；
+- 让记忆、工具、模型和 UI 通过清晰接口解耦，便于替换后端。
 
-Hanasuki 的进化由 **HERO-A+ (Hierarchical Evolution & Reliability-Oriented RAG - Advanced)** 架构驱动，旨在彻底解决模型“科研偷懒”与“工具调用幻觉”捏。
+## Proposed architecture
 
+```mermaid
+flowchart LR
+    U["User request"] --> R["Task router"]
+    R --> M["Memory retrieval"]
+    M --> C["Context assembly"]
+    C --> P["Planner / model"]
+    P --> V["Tool-call validator"]
+    V --> T["Tools"]
+    T --> O["Observation"]
+    O --> M
+    O --> P
+```
 
+### Memory
 
-### 1. 逻辑图谱双层索引 (LightRAG Implementation)
-不同于传统的扁平 RAG，Hanasuki 将知识沉淀为**双层结构**：
-* **微观事实层 (Local)**：捕捉实体间的精确三元组关联。
-* **宏观综述层 (Global)**：利用社区发现算法自动生成领域知识综述，赋予模型“全局视野”，防止在处理复杂课题时断章取义捏。
+- 向量索引用于语义召回；
+- 关系图用于实体与证据之间的路径查询；
+- 每条记忆保留来源、时间和可追溯标识。
 
-### 2. 置信度驱动的犹豫机制 (Relign Protocol)
-集成可靠性对齐技术。当模型发现搜索参数不确定或信息缺失时，不再编造，而是触发 **`clarify`** 动作，主动向内核寻求反馈，从而物理性消灭工具调用幻觉。
+### Context policy
 
-### 3. 自适应上下文逻辑锚定 (ACLA)
-针对显存受限环境的记忆优化算法。系统根据逻辑图谱计算历史片段的锚定分数 $S_{anchor}$，确保核心论据永远驻留上下文：
-$$S_{anchor} = \alpha \cdot \text{Recency} + \beta \cdot \text{GraphCentrality}$$
+计划以相关性、时间衰减和图中心性为上下文选择信号：
 
-### 4. 显存节流与推理加速
-* **KV Cache 4-bit 量化**：将 16k 上下文的显存占用压缩至 1GB 左右。
-* **目标驱动路由**：自研模式下根据任务动机（代码/逻辑/搜索）动态分配计算权重捏。
+```text
+anchor_score = relevance + recency + graph_centrality
+```
 
----
+具体权重必须通过留出任务评测确定，不在缺少实验时给出效果承诺。
 
-## 📂 模块化结构 (Repository Structure)
+### Tool safety
 
-```bash
-Hanasuki/
-├── core/                # 驱动内核 (推理引擎、记忆中枢、重排算法)
-├── modules/             # 具身化插件 (Purify浏览器、Darwin代码沙箱等)
-├── ui/                  # 基于 PyQt6 的磨砂玻璃感交互界面
-├── data/                # 向量库与逻辑图谱持久化存储
-├── workspace/           # 物理隔离的代码演化实验区
-└── config.yaml          # 全局动力参数配置文件
+- 调用前校验参数、权限和预期副作用；
+- 低置信度请求进入澄清或只读路径；
+- 工具结果作为可引用 observation 返回，不让模型把推测写成事实。
+
+## Planned implementation
+
+```text
+core/        agent loop, routing, context policy
+memory/      vector index and relation graph
+tools/       typed tool contracts and validators
+evals/       retrieval, tool-use and long-context evaluations
+ui/          optional local interface
+```
+
+## Evaluation plan
+
+后续实现至少需要报告：
+
+1. 检索 Recall@K 与证据可追溯率；
+2. 工具调用参数正确率、澄清率和失败恢复率；
+3. 不同上下文预算下的任务完成率与峰值显存；
+4. 与“无图谱、无校验、无上下文策略”基线的消融对照。
+
+## Status
+
+- [x] 架构目标与模块边界
+- [ ] 最小可运行 Agent loop
+- [ ] 向量检索与关系图实现
+- [ ] 工具调用契约
+- [ ] 可复现评测集与结果
+
+## License
+
+GPL-3.0，详见 [LICENSE](LICENSE)。
